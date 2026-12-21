@@ -1,0 +1,38 @@
+from dotenv import load_dotenv
+from flask import Flask
+
+from plant_care.extensions import db, migrate
+from plant_care.routes import main_bp
+
+
+def create_app(config_name: str = "development") -> Flask:
+    """Build and return a configured Flask app."""
+    # Load .env only for local environments; production hosts set real env vars
+    if config_name in ("development", "testing"):
+        load_dotenv()
+
+    # Import AFTER load_dotenv: config.py reads os.environ when first imported
+    from config import config_by_name
+
+    if config_name not in config_by_name:
+        raise ValueError(
+            f"Unknown config '{config_name}'. Use one of: {', '.join(config_by_name)}"
+        )
+
+    app = Flask(__name__)
+    app.config.from_object(config_by_name[config_name])
+
+    # Fail fast: never start without a database (enforces DATABASE_URL in production)
+    if not app.config.get("SQLALCHEMY_DATABASE_URI"):
+        raise RuntimeError(
+            f"SQLALCHEMY_DATABASE_URI is not set for '{config_name}'. Set DATABASE_URL."
+        )
+
+    # Attach extensions AFTER config, so they read the right database URI
+    db.init_app(app)
+    migrate.init_app(app, db)
+
+    # Register blueprints (feature areas)
+    app.register_blueprint(main_bp)
+
+    return app
