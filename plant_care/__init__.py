@@ -32,6 +32,9 @@ def create_app(config_name: str = "development") -> Flask:
     db.init_app(app)
     migrate.init_app(app, db)
 
+    # Import models so SQLAlchemy and Flask-Migrate know about every table
+    from plant_care import models  # noqa: F401
+
     # Register blueprints (feature areas)
     app.register_blueprint(main_bp)
 
