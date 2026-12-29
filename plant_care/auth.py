@@ -1,8 +1,9 @@
 import re
+from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, jsonify, request
+import jwt
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
-from werkzeug.security import generate_password_hash
 
 from plant_care.extensions import db
 from plant_care.models import User
@@ -23,6 +24,30 @@ def validation_error(message):
 def username_taken():
     """Build the 409 response for a duplicate username."""
     return jsonify({"code": "USERNAME_TAKEN", "message": "username is already taken"}), 409
+
+
+def invalid_credentials():
+    """One identical 401 for every login failure, so nothing leaks about which part failed."""
+    return jsonify(
+        {"code": "INVALID_CREDENTIALS", "message": "invalid username or password"}
+    ), 401
+
+
+def issue_token(user):
+    """Create a signed JWT for this user, using secret and lifetime from config."""
+    now = datetime.now(timezone.utc)
+    lifetime = current_app.config["JWT_LIFETIME_SECONDS"]
+    payload = {
+        "sub": str(user.id),  # JWT spec: sub must be a string
+        "role": user.role,
+        "iat": now,
+        "exp": now + timedelta(seconds=lifetime),
+    }
+    return jwt.encode(
+        payload,
+        current_app.config["JWT_SECRET"],
+        algorithm=current_app.config["JWT_ALGORITHM"],
+    )
 
 
 @auth_bp.post("/register")
@@ -63,7 +88,8 @@ def register():
         return username_taken()
 
     # 5. Hash the password and save the user
-    user = User(username=username, password_hash=generate_password_hash(password))
+    user = User(username=username)
+    user.set_password(password)
     db.session.add(user)
     try:
         db.session.commit()
@@ -74,3 +100,31 @@ def register():
 
     # 6. Created: public fields only
     return jsonify(user_to_dict(user)), 201
+
+
+@auth_bp.post("/login")
+def login():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return invalid_credentials()
+
+    username = data.get("username")
+    password = data.get("password")
+    if not isinstance(username, str) or not isinstance(password, str):
+        return invalid_credentials()
+
+    user = db.session.execute(
+        db.select(User).filter_by(username=username)
+    ).scalar_one_or_none()
+    if user is None or not user.check_password(password):
+        return invalid_credentials()
+
+    lifetime = current_app.config["JWT_LIFETIME_SECONDS"]
+    return jsonify(
+        {
+            "access_token": issue_token(user),
+            "token_type": "Bearer",
+            "expires_in": lifetime,
+            "user": user_to_dict(user),
+        }
+    ), 200

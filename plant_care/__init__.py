@@ -29,6 +29,10 @@ def create_app(config_name: str = "development") -> Flask:
             f"SQLALCHEMY_DATABASE_URI is not set for '{config_name}'. Set DATABASE_URL."
         )
 
+    # Fail fast: never sign tokens without a secret
+    if not app.config.get("JWT_SECRET"):
+        raise RuntimeError(f"JWT_SECRET is not set for '{config_name}'. Set it in .env.")
+
     # Attach extensions AFTER config, so they read the right database URI
     db.init_app(app)
     migrate.init_app(app, db)

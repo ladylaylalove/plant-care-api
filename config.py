@@ -7,6 +7,11 @@ class Config:
     DEBUG = False
     TESTING = False
 
+    # JWT: secret from the environment; algorithm and lifetime shared by all environments
+    JWT_SECRET = os.environ.get("JWT_SECRET")
+    JWT_ALGORITHM = "HS256"
+    JWT_LIFETIME_SECONDS = 600  # 10 minutes
+
 
 class DevelopmentConfig(Config):
     DEBUG = True
@@ -17,6 +22,8 @@ class DevelopmentConfig(Config):
 class TestingConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"  # always; tests never touch a real DB
+    JWT_SECRET = "test-only-jwt-secret"  # fixed, so tests run without a .env
+    JWT_LIFETIME_SECONDS = 5  # short, so expiry is easy to test
 
 
 class ProductionConfig(Config):
