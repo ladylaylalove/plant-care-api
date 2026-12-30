@@ -1,8 +1,9 @@
 import re
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 
 import jwt
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
 from plant_care.extensions import db
@@ -33,6 +34,13 @@ def invalid_credentials():
     ), 401
 
 
+def auth_required_error():
+    """One identical 401 for every token failure on protected routes."""
+    return jsonify(
+        {"code": "AUTH_REQUIRED", "message": "a valid access token is required"}
+    ), 401
+
+
 def issue_token(user):
     """Create a signed JWT for this user, using secret and lifetime from config."""
     now = datetime.now(timezone.utc)
@@ -48,6 +56,42 @@ def issue_token(user):
         current_app.config["JWT_SECRET"],
         algorithm=current_app.config["JWT_ALGORITHM"],
     )
+
+
+def login_required(view):
+    """Allow the view only with a valid Bearer token; puts the User on g.current_user."""
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        # 1. Read "Authorization: Bearer <token>"
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return auth_required_error()
+        token = auth_header[len("Bearer "):].strip()
+        if not token:
+            return auth_required_error()
+
+        # 2. Verify signature and expiry; require the claims we rely on
+        try:
+            payload = jwt.decode(
+                token,
+                current_app.config["JWT_SECRET"],
+                algorithms=[current_app.config["JWT_ALGORITHM"]],
+                options={"require": ["exp", "sub"]},
+            )
+            user_id = int(payload["sub"])
+        except (jwt.InvalidTokenError, ValueError):
+            return auth_required_error()
+
+        # 3. Load the user; a deleted account means the session is no longer valid
+        user = db.session.get(User, user_id)
+        if user is None:
+            return auth_required_error()
+
+        g.current_user = user
+        return view(*args, **kwargs)
+
+    return wrapped
 
 
 @auth_bp.post("/register")
@@ -128,3 +172,10 @@ def login():
             "user": user_to_dict(user),
         }
     ), 200
+
+
+@auth_bp.get("/me")
+@login_required
+def me():
+    """Return the logged-in user's public fields."""
+    return jsonify(user_to_dict(g.current_user)), 200
