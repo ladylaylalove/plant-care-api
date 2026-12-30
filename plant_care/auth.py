@@ -41,6 +41,13 @@ def auth_required_error():
     ), 401
 
 
+def expired_token_error():
+    """Same 401 and error shape as other token failures, with a clearer message."""
+    return jsonify(
+        {"code": "AUTH_REQUIRED", "message": "access token has expired"}
+    ), 401
+
+
 def issue_token(user):
     """Create a signed JWT for this user, using secret and lifetime from config."""
     now = datetime.now(timezone.utc)
@@ -80,6 +87,9 @@ def login_required(view):
                 options={"require": ["exp", "sub"]},
             )
             user_id = int(payload["sub"])
+        except jwt.ExpiredSignatureError:
+            # Must come first: ExpiredSignatureError is a subclass of InvalidTokenError
+            return expired_token_error()
         except (jwt.InvalidTokenError, ValueError):
             return auth_required_error()
 
