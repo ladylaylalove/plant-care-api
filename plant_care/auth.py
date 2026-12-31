@@ -223,3 +223,22 @@ def update_me():
     g.current_user.display_name = display_name
     db.session.commit()
     return jsonify(user_to_dict(g.current_user)), 200
+
+
+def forbidden_error():
+    """403: authenticated, but not allowed to do this."""
+    return jsonify({"code": "FORBIDDEN", "message": "admin access required"}), 403
+
+
+def admin_required(view):
+    """Allow the view only for admins. Must run AFTER login_required."""
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        # g.current_user was loaded from the database by login_required,
+        # so this checks the CURRENT role, not the role frozen in the token
+        if g.current_user.role != "admin":
+            return forbidden_error()
+        return view(*args, **kwargs)
+
+    return wrapped

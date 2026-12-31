@@ -1,6 +1,7 @@
 from dotenv import load_dotenv
 from flask import Flask
 
+from plant_care.admin import admin_bp
 from plant_care.auth import auth_bp
 from plant_care.extensions import db, migrate
 from plant_care.routes import main_bp
@@ -43,5 +44,6 @@ def create_app(config_name: str = "development") -> Flask:
     # Register blueprints (feature areas)
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(admin_bp)
 
     return app
