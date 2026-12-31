@@ -189,3 +189,37 @@ def login():
 def me():
     """Return the logged-in user's public fields."""
     return jsonify(user_to_dict(g.current_user)), 200
+
+PROFILE_EDITABLE_FIELDS = {"display_name"}
+MAX_DISPLAY_NAME_LENGTH = 80
+
+
+@auth_bp.patch("/me")
+@login_required
+def update_me():
+    """Update the logged-in user's own profile; all-or-nothing, allow-listed fields only."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return validation_error("request body must be a non-empty JSON object")
+
+    # Reject any field that isn't editable here (role, username, password_hash, typos...)
+    disallowed = set(data) - PROFILE_EDITABLE_FIELDS
+    if disallowed:
+        return validation_error(
+            f"these fields cannot be changed: {', '.join(sorted(disallowed))}"
+        )
+
+    # display_name: null clears it; otherwise a trimmed string of 1-80 characters
+    display_name = data["display_name"]
+    if display_name is not None:
+        if not isinstance(display_name, str):
+            return validation_error("display_name must be a string or null")
+        display_name = display_name.strip()
+        if not 1 <= len(display_name) <= MAX_DISPLAY_NAME_LENGTH:
+            return validation_error(
+                f"display_name must be 1-{MAX_DISPLAY_NAME_LENGTH} characters"
+            )
+
+    g.current_user.display_name = display_name
+    db.session.commit()
+    return jsonify(user_to_dict(g.current_user)), 200
