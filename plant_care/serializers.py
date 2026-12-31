@@ -9,5 +9,6 @@ def user_to_dict(user):
     return {
         "id": user.id,
         "username": user.username,
+        "display_name": user.display_name,
         "created_at": created.isoformat(),
     }
